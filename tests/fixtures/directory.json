@@ -1,0 +1,10 @@
+{
+  "people": [
+    {"identity": "alice@example.com", "roles": ["pre_sales"], "projects": []},
+    {"identity": "bala@example.com", "roles": ["delivery_leadership"], "projects": ["PRJ-1042"]},
+    {"identity": "chitra@example.com", "roles": ["product_owner"], "projects": []},
+    {"identity": "dev@example.com", "roles": ["app_admin"], "projects": []},
+    {"identity": "esha@example.com", "roles": [], "projects": ["PRJ-1042"]},
+    {"identity": "farid@example.com", "roles": [], "projects": []}
+  ]
+}
