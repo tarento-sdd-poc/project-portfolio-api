@@ -55,7 +55,8 @@
             "criteria": [
               "pip install -e .[dev] succeeds",
               "python -m pytest collects tests/acceptance and tests/unit (testpaths) with no error",
-              "Settings read DATABASE_URL, REQUEST_TIMEOUT_S (default 10), SYNC_MAX_AGE_HOURS (default 24), USAGE_RETENTION_DAYS (default 400) from the environment"
+              "Settings read DATABASE_URL, REQUEST_TIMEOUT_S (default 10), SYNC_MAX_AGE_HOURS (default 24), USAGE_RETENTION_DAYS (default 400) from the environment",
+              "Settings also read AUTH_TOKEN_KEY, DIRECTORY_PATH (default tests/fixtures/directory.json) and STALE_ALERT_INTERVAL_S (default 900) from the environment"
             ],
             "proof": {
               "kind": "unit",
@@ -120,7 +121,8 @@
           "exit": {
             "criteria": [
               "Tables project, save_receipt, directory_person, directory_membership, sync_state, usage_event, usage_write_failure, reference_list, reference_list_row exist after alembic upgrade head",
-              "The unique constraint on save_receipt.request_id and the version column on project are enforced in the in-memory SQLite test database"
+              "The unique constraint on save_receipt.request_id and the version column on project are enforced in the in-memory SQLite test database",
+              "usage_event has the column tier"
             ],
             "proof": {
               "kind": "unit",
@@ -171,6 +173,7 @@
             "spec-sections": [
               "behaviour",
               "interfaces",
+              "data",
               "decisions"
             ],
             "adrs": [],
@@ -184,7 +187,8 @@
               "A request with no token or a bad token returns 401 with body {code: unauthenticated, retryable: false} and no project content",
               "Every error response has the shape {code, message, retryable, fields?}",
               "A handler running over REQUEST_TIMEOUT_S returns 504 {code: timeout, retryable: true} and no body data",
-              "create_app() includes the router of every module in portfolio.api"
+              "create_app() includes the router of every module in portfolio.api",
+              "A token has the form base64url(payload).base64url(HMAC-SHA256(payload, AUTH_TOKEN_KEY)) with payload {sub, exp}; a wrong signature or a past exp is refused, and python -m portfolio.auth mint <identity> prints a valid one"
             ],
             "proof": {
               "kind": "unit",
@@ -247,7 +251,8 @@
               "A valid fixture replaces the stored directory copy in one transaction and records last_success_at",
               "A person missing from the new snapshot is deleted from the copy",
               "A missing or malformed fixture leaves the copy and last_success_at unchanged and exits non-zero",
-              "An unknown role name in the fixture is dropped (treated as no role)"
+              "An unknown role name in the fixture is dropped (treated as no role)",
+              "A run that fails while the stored last_success_at is older than SYNC_MAX_AGE_HOURS logs an ERROR line sync.stale and still exits non-zero"
             ],
             "proof": {
               "kind": "unit",
@@ -305,7 +310,8 @@
             "criteria": [
               "A viewer with no copy entry, or a copy older than 24 h, resolves to the anonymised tier",
               "A viewer who the copy says is cleared but is withheld because the sync is stale carries notice full_details_unavailable",
-              "GET /api/v1/admin/sync-status returns last_success_at, age_hours and stale, to app administrators only, and logs an ERROR line sync.stale when stale"
+              "GET /api/v1/admin/sync-status returns last_success_at, age_hours and stale, to app administrators only",
+              "Any request that finds the copy stale logs an ERROR line sync.stale, at most once per STALE_ALERT_INTERVAL_S per process, without the sync-status endpoint being called"
             ],
             "proof": {
               "kind": "unit",
@@ -356,7 +362,8 @@
             "criteria": [
               "record_event stores role, event type, filter names and values applied, project key, time, with no user id and no search text",
               "A failing write is swallowed, counted in usage_write_failure for that week, and logged",
-              "python -m portfolio.purge deletes usage events older than USAGE_RETENTION_DAYS"
+              "python -m portfolio.purge deletes usage events older than USAGE_RETENTION_DAYS",
+              "record_event stores tier (full or anonymised) with the event, and stores a filter value as other when it is not a value held on a stored record and not a period bound"
             ],
             "proof": {
               "kind": "unit",
@@ -379,7 +386,8 @@
             "REQ-02",
             "REQ-05",
             "REQ-06",
-            "REQ-07"
+            "REQ-07",
+            "REQ-15"
           ],
           "files": [
             {
@@ -411,7 +419,7 @@
               "decisions"
             ],
             "adrs": [
-              "docs/specification/adr/adr-0001-tier-enforcement-in-repository.md"
+              "docs/specification/adr/adr-0002-tier-enforcement-in-repository.md"
             ],
             "code-paths": []
           },
@@ -424,7 +432,9 @@
               "Search for text found only in client_name or full_summary returns nothing for an uncleared viewer and the project for a cleared one",
               "An uncleared viewer's statements never name client_name or full_summary",
               "Draft records are returned only to viewers who may edit them",
-              "Only repository.py references the hidden column names or builds a FullRecord (structural test)"
+              "Only repository.py references the hidden column names or builds a FullRecord (structural test)",
+              "The repository returns the set of values held on stored records for industry, domain, stack and status, which the usage recorder uses to accept a filter value",
+              "A member of one project is cleared for that project key only: a search for text found only in another project's client_name returns nothing, and the member's statements name the hidden columns only under a condition on their project keys"
             ],
             "proof": {
               "kind": "unit",
@@ -478,7 +488,8 @@
             "criteria": [
               "PUT /api/v1/projects/{key} saves for a maintainer and returns 403 for anyone else",
               "An anonymised summary containing the client name in any case returns 422 naming the field anonymised_summary and saves nothing",
-              "A save with an older version returns 409 record_changed; a repeated request_id returns the first result and adds no row"
+              "A save with an older version returns 409 record_changed; a repeated request_id returns the first result and adds no row",
+              "The PUT body is {version, request_id, industry, domain, tech_stack, period_start, period_end, status, client_name, full_summary, anonymised_summary} and a successful save returns 200 {record: FullRecord, meta: {editable: true, incomplete}}"
             ],
             "proof": {
               "kind": "unit",
@@ -535,7 +546,9 @@
             "criteria": [
               "GET /api/v1/search applies the filters and text and returns an empty list when nothing matches",
               "GET /api/v1/projects/{key} returns a FullRecord to a cleared viewer and an AnonymisedRecord with no client_name or full_summary key otherwise",
-              "Each search and each record open records one usage event without blocking the response when the write fails"
+              "Each search and each record open records one usage event without blocking the response when the write fails",
+              "Every read response carries meta.notice (full_details_unavailable for a viewer the copy marks as cleared but who is withheld, else null), and a record read carries meta.editable true for a maintainer of that record and false otherwise",
+              "Each usage event carries the tier of what was served (full for a FullRecord, anonymised for an AnonymisedRecord), and a search with an unknown filter value returns an empty list and stores that value as other"
             ],
             "proof": {
               "kind": "unit",
@@ -593,7 +606,8 @@
             "criteria": [
               "A valid CSV with header exactly project_key,status and an as_of date replaces the list and appends its as-of date to history",
               "Any invalid row, extra column or non-CSV body rejects the whole load with 422 listing rows by key (by row number when the key is missing) and keeps the previous list",
-              "Roles other than delivery leadership or app administrator get 403"
+              "Roles other than delivery leadership or app administrator get 403",
+              "A project key that appears twice rejects the whole load and is listed under that key with reason duplicate project_key; a file over 1 MiB or 5,000 rows returns 413 too_large; a body that is not UTF-8 CSV returns 422"
             ],
             "proof": {
               "kind": "unit",
@@ -647,7 +661,8 @@
             "criteria": [
               "GET /api/v1/admin/adoption-report returns coverage with the list's as-of date and earlier as-of dates, or coverage unknown when no list is loaded",
               "The weekly series shows zero as zero, counts a week once however many opens, and marks a week incomplete when a usage write failed",
-              "Anyone other than the product owner or an app administrator gets 403"
+              "Anyone other than the product owner or an app administrator gets 403",
+              "presales_full_open is true for a week only when the week holds a pre_sales open event with tier full; a pre_sales open with tier anonymised leaves the week false"
             ],
             "proof": {
               "kind": "unit",
@@ -661,7 +676,10 @@
           "title": "Run guide and live PostgreSQL check",
           "kind": "build",
           "implements": [
-            "REQ-01"
+            "REQ-01",
+            "REQ-05",
+            "REQ-11",
+            "REQ-14"
           ],
           "files": [
             {
@@ -681,7 +699,8 @@
             ],
             "spec-sections": [
               "decisions",
-              "waves"
+              "waves",
+              "data"
             ],
             "adrs": [],
             "code-paths": [
@@ -694,13 +713,14 @@
           ],
           "exit": {
             "criteria": [
-              "README.md states how to install, migrate, seed the directory fixture, run python -m portfolio.sync, start the API and run the tests",
-              "The search and save flows pass against a PostgreSQL database when DATABASE_URL points at one"
+              "README.md states how to install, migrate, seed the directory fixture, run python -m portfolio.sync, mint a token with python -m portfolio.auth mint, start the API and run the tests",
+              "README.md documents an hourly schedule for python -m portfolio.sync and an alerting rule on the log line sync.stale",
+              "With DATABASE_URL pointing at PostgreSQL, tests/verify passes the search (REQ-01), a member's record read (REQ-05), a sync that adds then removes a project member (REQ-11) and the adoption report (REQ-14); with DATABASE_URL unset or not PostgreSQL the tests are skipped"
             ],
             "proof": {
-              "kind": "unit",
-              "command": "python -m pytest tests/verify -q",
-              "expected": "passed"
+              "kind": "live",
+              "command": "DATABASE_URL=$POSTGRES_TEST_URL python -m pytest tests/verify -q -rs",
+              "expected": "passed, with no test skipped"
             }
           }
         }

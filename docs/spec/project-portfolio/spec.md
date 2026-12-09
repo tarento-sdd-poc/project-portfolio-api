@@ -25,20 +25,20 @@ Terms. **Cleared** for a project means pre-sales, delivery leadership, or a memb
 - **BEH-05 (REQ-07).** `PUT /api/v1/projects/{key}` creates or edits a record for a maintainer. A record missing any required field is saved as a draft (`status_state: draft`, flagged `incomplete`), returned only to people who may edit it, and left out of search and the coverage count. A viewer who is not a maintainer of that record gets 403 `forbidden` on `PUT`; the read endpoint exposes an `editable` flag so the web repo can omit the edit action.
 - **BEH-06 (REQ-08).** If the saved `anonymised_summary` contains the record's `client_name` (case-insensitive), the save returns 422 `validation` with `fields: ["anonymised_summary"]` and nothing is stored. Input text is stored as given and the API returns it as JSON; escaping on display is the web repo's duty, and the API never builds markup from it.
 - **BEH-07 (REQ-09).** The request carries `version` (0 to create) and a client-supplied `request_id`. A matching `request_id` already stored returns the first result with no new row. Otherwise a `version` older than the stored one returns 409 `record_changed`; a matching `version` saves and increments it.
-- **BEH-08 (REQ-11).** `python -m portfolio.sync` refreshes the directory copy and records `last_success_at`. Tier is decided per request from the copy: a viewer's role and membership change take effect at the next successful sync. If `last_success_at` is older than 24 h (or never recorded), nobody is given the cleared tier, a viewer the copy marks as cleared gets `meta.notice: full_details_unavailable`, `GET /api/v1/admin/sync-status` reports `stale: true`, and an ERROR log line `sync.stale` is written for the alert.
+- **BEH-08 (REQ-11).** `python -m portfolio.sync` refreshes the directory copy and records `last_success_at`. Tier is decided per request from the copy: a viewer's role and membership change take effect at the next successful sync. If `last_success_at` is older than 24 h (or never recorded), nobody is given the cleared tier, a viewer the copy marks as cleared gets `meta.notice: full_details_unavailable`, and `GET /api/v1/admin/sync-status` reports `stale: true`. The alert to app administrators is an ERROR log line `sync.stale`, written by any request that finds the copy stale (at most once per `STALE_ALERT_INTERVAL_S`, default 900 s, per process) and by `python -m portfolio.sync` whenever a run fails while the copy is stale, so it fires without anyone calling the status endpoint; the deployment's log alerting rule on `sync.stale` is the operator's (README).
 - **BEH-09 (REQ-12).** A viewer with no entry in the copy, no role, no membership, or an unknown role name (dropped on read) gets the anonymised tier. When the directory source cannot be read, the sync fails closed: the copy is unchanged, and BEH-08's staleness rule applies once it ages out. A would-be cleared viewer in that state gets the same `meta.notice` as BEH-08.
 - **BEH-10 (REQ-13).** Every `/api/v1` endpoint except the health probe requires a valid bearer token verified by `IdentityVerifier`. No token, a bad signature or an expired token returns 401 `unauthenticated` and no project content; the web repo redirects to sign-in.
 - **BEH-11 (REQ-14).** `GET /api/v1/admin/adoption-report`, for the product owner and app administrators (403 otherwise), returns coverage as complete records whose project key appears in the latest reference list, divided by the list's rows, with the list's `as_of` and all earlier `as_of` dates; when no list is loaded it returns `coverage: "unknown"` and no percentage.
-- **BEH-12 (REQ-15).** Each search and each record open writes one usage event: role, event type (`search` or `open`), filter names and values applied, project key (for `open`), time; no user id and no `q`. A failed write never fails the request: it is counted in `usage_write_failure` for that week and logged. The report returns, for the last 13 ISO weeks (Monday start, UTC) or a `weeks` query value, `presales_full_open: true|false` (zero shown as `false`, counted once per week) and `complete: false` for any week with a write failure.
-- **BEH-13 (REQ-17).** `POST /api/v1/admin/reference-list` (delivery leadership and app administrators; 403 otherwise) validates the whole CSV. If every row is valid the list is replaced and a history row (`as_of`, loaded time) is appended. If any row has no project key, an unknown status, or the file carries any column other than `project_key,status` (a name column among them), nothing is saved, the previous list stays in force and the response is 422 listing each bad row by project key (by row number when the key is missing) with its reason. A reload replaces, never appends.
+- **BEH-12 (REQ-15).** Each search and each record open writes one usage event: role, event type (`search` or `open`), filter names and values applied, project key (for `open`), `tier` (`full` or `anonymised`, the tier of what was served; SDC-08), time; no user id and no `q`. `role` is the viewer's first role in the order `pre_sales`, `delivery_leadership`, `product_owner`, `app_admin`, else `none`. A filter value is stored only when it equals a value held on a stored record or is a period bound; any other value still searches (an empty list) and is stored as `other` (SDC-09). A failed write never fails the request: it is counted in `usage_write_failure` for that week and logged. The report returns, for the last 13 ISO weeks (Monday start, UTC) or a `weeks` query value, `presales_full_open: true|false` (true only when the week holds an event with `role: pre_sales`, `event_type: open` and `tier: full`; zero shown as `false`, counted once per week) and `complete: false` for any week with a write failure.
+- **BEH-13 (REQ-17).** `POST /api/v1/admin/reference-list` (delivery leadership and app administrators; 403 otherwise) validates the whole CSV. If every row is valid the list is replaced and a history row (`as_of`, loaded time) is appended. If any row has no project key, an unknown status, a project key that appears twice, or the file carries any column other than `project_key,status` (a name column among them), or the file is not UTF-8 CSV, nothing is saved, the previous list stays in force and the response is 422 listing each bad row by project key (by row number when the key is missing) with its reason. A reload replaces, never appends.
 
 ## interfaces
 
 **CTR-01 — company directory (consumer).** Operation: read each employee's identity, roles (`pre_sales`, `delivery_leadership`, `product_owner`, `app_admin`) and project keys. Port: `DirectoryPort.fetch_snapshot() -> list[DirectoryEntry]` where `DirectoryEntry = {identity, roles: set[str], project_keys: set[str]}`. POC adapter: `FileDirectoryAdapter(path)` reads `tests/fixtures/directory.json`-shaped JSON (`{"people":[{"identity","roles":[],"projects":[]}]}`); the adapter is read-only. Errors: unreadable or malformed source raises `DirectorySourceError`, and the sync exits non-zero, leaves the copy and `last_success_at` unchanged. Unknown role names are dropped. Versioning: the port is the seam; a real adapter changes nothing above it. `python -m portfolio.sync` is the only writer of the copy.
 
-**CTR-02 — reference list (consumer).** Operation: `POST /api/v1/admin/reference-list`, `multipart/form-data` with `file` (CSV, UTF-8, at most 1 MiB, at most 5,000 rows) and `as_of` (ISO date). Header exactly `project_key,status`; `status` is `active` or `closed`; keys are unique. Response 200 `{as_of, rows, history_as_of: [...]}`. Errors: 422 `{code: "validation", fields: [{"key"|"row", "reason"}]}`, 403 for other roles, 413 over the size cap.
+**CTR-02 — reference list (consumer).** Operation: `POST /api/v1/admin/reference-list`, `multipart/form-data` with `file` (CSV, UTF-8, at most 1 MiB, at most 5,000 rows) and `as_of` (ISO date). Header exactly `project_key,status`; `status` is `active` or `closed`; keys are unique. Response 200 `{as_of, rows, history_as_of: [...]}`. Errors: 422 `{code: "validation", fields: [{"key"|"row", "reason"}]}` (a duplicate key is listed under its key with reason `duplicate project_key`; a body that is not UTF-8 CSV or has a wrong header is one entry `{"row": 1, "reason": ...}`), 403 for other roles, 413 `too_large` over 1 MiB or 5,000 rows. Versioning: the exact header is the format version; a different header is rejected, and a later format ships as a new header or a new path, never silently accepted.
 
-**HTTP surface (SDC-04, not a CTR).** Base `/api/v1`: `GET /search`, `GET /projects/{key}`, `PUT /projects/{key}`, `POST /admin/reference-list`, `GET /admin/adoption-report`, `GET /admin/sync-status`, `GET /health` (no token). Error body `{code, message, retryable, fields?}`: 401 `unauthenticated`, 403 `forbidden`, 404 `not_found`, 409 `record_changed`, 413 `too_large`, 422 `validation`, 503 `unavailable` (store down; `retryable: true`), 504 `timeout` (over 10 s; `retryable: true`). Read responses carry `meta.notice` (null or `full_details_unavailable`) and, for a record, `meta.editable`. No new interface changes an existing one: nothing is built yet.
+**HTTP surface (SDC-04, not a CTR).** Consumed by `project-portfolio-web` (PDC-25). Base `/api/v1`: `GET /search`, `GET /projects/{key}`, `PUT /projects/{key}`, `POST /admin/reference-list`, `GET /admin/adoption-report`, `GET /admin/sync-status`, `GET /health` (no token). Error body `{code, message, retryable, fields?}`: 401 `unauthenticated`, 403 `forbidden`, 404 `not_found`, 409 `record_changed`, 413 `too_large`, 422 `validation`, 503 `unavailable` (store down; `retryable: true`), 504 `timeout` (over 10 s; `retryable: true`). `GET /search` returns `{results: [AnonymisedRecord | FullRecord], meta}` with no paging (the PRD sizes the catalogue at about 2,000 records); `period_from` and `period_to` are ISO dates and match records whose period overlaps the range. `GET /projects/{key}` returns `{record, meta}`. `PUT /projects/{key}` takes a JSON body `{version, request_id, industry, domain, tech_stack, period_start, period_end, status, client_name, full_summary, anonymised_summary}` and returns 200 `{record: FullRecord, meta: {editable: true, incomplete: bool}}` for a create and for an edit. Read responses carry `meta.notice` (null or `full_details_unavailable`) and, for a record, `meta.editable`. No new interface changes an existing one: nothing is built yet.
 
 ## data
 
@@ -46,25 +46,27 @@ All tables are new (migration `0001_initial`); PostgreSQL in production, in-memo
 
 | Table | Fields | Owner / lifetime |
 |---|---|---|
-| `project` | `project_key` (unique), `industry`, `domain`, `tech_stack`, `period_start`, `period_end` (null = ongoing), `status`, `client_name`, `full_summary`, `anonymised_summary`, `is_complete`, `version`, `updated_at`. `client_name` and `full_summary` are hidden fields (ADR 0001). | Maintainers; kept while the app is in service |
+| `project` | `project_key` (unique), `industry`, `domain`, `tech_stack`, `period_start`, `period_end` (null = ongoing), `status`, `client_name`, `full_summary`, `anonymised_summary`, `is_complete`, `version`, `updated_at`. `client_name` and `full_summary` are hidden fields (ADR 0002). | Maintainers; kept while the app is in service |
 | `save_receipt` | `request_id` (unique), `project_key`, `resulting_version` | Idempotent saves; purged with usage events (400 days) |
 | `directory_person` / `directory_membership` | identity, roles; (identity, project_key) | The sync; copy only, replaced each sync, a person absent from the snapshot is deleted (removed within 24 h of leaving, OPQ-02) |
 | `sync_state` | `last_success_at`, `last_attempt_at`, `last_error` | The sync |
-| `usage_event` | `week` (ISO), `role`, `event_type`, `filters` (JSON), `project_key`, `at`; no user id, no search text | Usage recorder; 400 days (OPQ-02), purged by `python -m portfolio.purge` |
+| `usage_event` | `week` (ISO), `role`, `event_type`, `tier`, `filters` (JSON; values only from stored record values or `other`), `project_key`, `at`; no user id, no search text | Usage recorder; 400 days (OPQ-02), purged by `python -m portfolio.purge` |
 | `usage_write_failure` | `week`, `count` | Usage recorder; same retention |
 | `reference_list` / `reference_list_row` | list: `as_of`, `loaded_at`, `is_current`; rows: `project_key`, `status` (no names) | Delivery leadership; until replaced, history of `as_of` dates kept |
 
-Project keys in the usage log and the reference list are assumed to carry no client name (ASM-06); if that proves false, an alias column replaces the key (PDC-16), which this spec does not build. Migrations are forward-only Alembic revisions, so a release can be rolled back without losing records or the usage log. The backfill is new entry; no data is migrated.
+The directory copy is removed within 24 h of an employee leaving only while the sync runs at least that often; the README documents an hourly schedule, and when the sync stops the staleness rule withholds the cleared tier and the `sync.stale` alert fires (BEH-08), while the stale copy itself stays until a sync succeeds (accepted risk, bounded by the alert). Project keys in the usage log and the reference list are assumed to carry no client name (ASM-06); if that proves false, an alias column replaces the key (PDC-16), which this spec does not build. Migrations are forward-only Alembic revisions, so a release can be rolled back without losing records or the usage log. The backfill is new entry; no data is migrated.
 
 ## decisions
 
-- **SDC-01 (interface, CTR-01, tdd-only, Q1).** Directory port with a single `FileDirectoryAdapter` over a seeded fixture; `python -m portfolio.sync` run by hand or a trivial scheduler, records `last_success_at`; staleness checked per request against 24 h; missing entry or stale copy gives the anonymised tier; `/admin/sync-status` kept. A real directory adapter is a later initiative behind the same port. Resolves GRI-06 (sync and sync-age tracking).
+- **SDC-01 (interface, CTR-01, tdd-only, Q1).** Directory port with a single `FileDirectoryAdapter` over a seeded fixture; `python -m portfolio.sync` run by hand or a trivial scheduler, records `last_success_at`; staleness checked per request against 24 h; missing entry or stale copy gives the anonymised tier; `/admin/sync-status` kept; the `sync.stale` alert is written by requests and by a failed sync run, not only by the endpoint (BEH-08). A real directory adapter is a later initiative behind the same port. Resolves GRI-06 (sync and sync-age tracking).
 - **SDC-02 (interface, CTR-02, tdd-only, Q2).** CSV upload with an `as_of` date, header exactly `project_key,status`, all-or-nothing replace with history, 422 listing rows.
-- **SDC-03 (data-model, tdd-only, Q3).** SQLAlchemy 2 and Alembic; PostgreSQL in production, in-memory SQLite in tests; portable lowercase `LIKE`; integer `version` and unique `request_id`; retention by `python -m portfolio.purge`. Resolves GRI-06 (store).
-- **SDC-04 (interface, untrusted input and personal data, tdd-only, Q4).** `/api/v1` REST, `IdentityVerifier` with HMAC tokens in the POC, one error body, 10 s timeout returning 504. Resolves GRI-04 (error and timeout contract for the web repo).
-- **SDC-05 (adr, adr-required, Q5).** Tier enforced in one viewer-aware repository over a single table; see [ADR 0001](../../specification/adr/adr-0001-tier-enforcement-in-repository.md). Resolves GRI-06 (field filtering and tier decision).
-- **SDC-06 (test-policy, tdd-only).** `python -m pytest` with `testpaths = tests/acceptance, tests/unit`; `tests/verify` for the live PostgreSQL check. Resolves GRI-03 (no test command; acceptance not collected). Rationale: no outside service is needed to run the suite.
+- **SDC-03 (data-model, tdd-only, Q3).** SQLAlchemy 2 and Alembic; PostgreSQL in production, in-memory SQLite in tests; portable lowercase `LIKE`; integer `version` and unique `request_id`; retention by `python -m portfolio.purge`. Resolves GRI-06 (store). Q8: stays `tdd-only` because records are reached only through the repository and Alembic migrations, so a later initiative adds a field or swaps the engine without a change above them.
+- **SDC-04 (interface, untrusted input and personal data, tdd-only, Q4).** `/api/v1` REST, `IdentityVerifier` with HMAC tokens in the POC, one error body, 10 s timeout returning 504; 413 for an over-size upload. Tokens are `base64url(payload).base64url(HMAC-SHA256(payload, AUTH_TOKEN_KEY))` with payload `{sub, exp}` where `sub` is the directory identity; `python -m portfolio.auth mint <identity>` issues one for the POC, and the seeded identities are those of `tests/fixtures/directory.json`. Resolves GRI-04 (error and timeout contract for the web repo). Q8: stays `tdd-only` because `IdentityVerifier` is the seam and OIDC replaces the HMAC adapter without a change above it.
+- **SDC-05 (adr, adr-required, Q5).** Tier enforced in one viewer-aware repository over a single table; see [ADR 0002](../../specification/adr/adr-0002-tier-enforcement-in-repository.md), which supersedes ADR 0001 (Q7). Resolves GRI-06 (field filtering and tier decision).
+- **SDC-06 (test-policy, tdd-only).** `python -m pytest` with `testpaths = tests/acceptance, tests/unit`; `tests/verify` for the live PostgreSQL check, run with `DATABASE_URL` set to a PostgreSQL database; without it the check is skipped and does not count as a proof. Resolves GRI-03 (no test command; acceptance not collected). Rationale: no outside service is needed to run the suite.
 - **SDC-07 (wave-split, tdd-only).** Four waves, see waves below.
+- **SDC-08 (data-model, tdd-only, Q6).** `usage_event` carries `tier` (`full` or `anonymised`), set from the record actually served; `presales_full_open` counts only `pre_sales` opens with `tier: full`, so an anonymised open during a stale sync does not count as a full one (REQ-15). Not an ADR: local to one table and easily reversed.
+- **SDC-09 (data-model, tdd-only, Q9).** A filter value is stored in the usage log only when it equals a value held on a stored record or is a period bound; any other value still searches and returns the empty list (REQ-03 stays the web repo's state) and is stored as `other`. Search text `q` is never stored (PDC-14).
 
 Grounding item GRI-05 (catalog status of both repos to `live`) is an auto-fix on meta, not an engineering decision here; it is done before the spec gate.
 
@@ -83,10 +85,11 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
 - **ACT-09 (REQ-12, unit).** Given a viewer absent from the directory copy, or an unknown role, when they search, then they get the anonymised tier; a would-be cleared viewer with a missing source gets `meta.notice`.
 - **ACT-10 (REQ-13, unit).** Given no token, a bad signature and an expired token, when each calls `GET /search`, then 401 `unauthenticated` and no project content.
 - **ACT-11 (REQ-14, live).** Given the product owner, a loaded list of 10 rows and 4 matching complete records, when they open the report, then coverage is 40% with the as-of date and earlier dates; with no list it is "unknown"; an employee gets 403.
-- **ACT-12 (REQ-15, unit).** Given a search with filters and a record open, when the events are read, then role, event type, filters and project key are stored with no user id and no `q`; a week without a pre-sales open reads `false`; a failed write leaves the response successful and marks the week `complete: false`.
+- **ACT-12 (REQ-15, unit).** Given a search with filters (one a value no record holds) and a record open, when the events are read, then role, event type, tier, filters and project key are stored with no user id and no `q`, and the unknown filter value is stored as `other`; a week without a pre-sales open reads `false`; a failed write leaves the response successful and marks the week `complete: false`.
 - **ACT-13 (REQ-17, unit).** Given a CSV with a row with no key, one with status "paused", and a `project_name` column, when delivery leadership uploads it, then 422 lists the rows and the previous list stays; a valid file replaces the list and adds its as-of date; a non-loader gets 403.
 - **ACT-14 (REQ-07, unit).** Given a draft record, when a non-maintainer searches or opens it, then it is neither listed nor returned, and it does not count toward coverage.
-- **ACT-15 (REQ-11, unit).** Given `last_success_at` 25 h ago, when a pre-sales viewer searches for a hidden field, then they get anonymised results and `meta.notice`, and `/admin/sync-status` reports `stale: true`.
+- **ACT-15 (REQ-11, unit).** Given `last_success_at` 25 h ago, when a pre-sales viewer searches for a hidden field, then they get anonymised results and `meta.notice`, `/admin/sync-status` reports `stale: true`, and an ERROR line `sync.stale` is logged by the search itself.
+- **ACT-17 (REQ-15, unit).** Given a pre-sales viewer who opens `PRJ-1042` in week 5 while the sync is 25 h old and again in week 6 after a sync, when the product owner reads the series, then week 5 shows `presales_full_open: false` and week 6 shows `true`.
 - **ACT-16 (REQ-15, unit).** Given usage events 401 days old, when `python -m portfolio.purge` runs, then they are deleted and 399-day-old events remain.
 
 ## waves
@@ -95,9 +98,9 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
 
 **Wave 2 — directory, tiers, usage (TSK-W2-01 to 03).** The sync, the staleness rule and viewer resolution (SDC-01), and the usage recorder with its purge. Tier resolution comes before the repository because the repository takes a `Viewer`. Proves REQ-11 and REQ-12 and the data rules of REQ-15.
 
-**Wave 3 — records and read paths (TSK-W3-01 to 03).** The viewer-aware repository (SDC-05, ADR 0001), maintenance (validation, concurrency, idempotency), then the search and read endpoints with usage events. Proves REQ-01, REQ-02, REQ-05 to REQ-09 and that hidden fields never reach or match an uncleared viewer.
+**Wave 3 — records and read paths (TSK-W3-01 to 03).** The viewer-aware repository (SDC-05, ADR 0002), maintenance (validation, concurrency, idempotency), then the search and read endpoints with usage events. Proves REQ-01, REQ-02, REQ-05 to REQ-09 and that hidden fields never reach or match an uncleared viewer.
 
-**Wave 4 — reference list, report, run guide (TSK-W4-01 to 03).** The CTR-02 loader, the adoption report that reads the list and usage events, and the README plus the live PostgreSQL check. Proves REQ-14, REQ-17 and the PostgreSQL target behind SQLite tests.
+**Wave 4 — reference list, report, run guide (TSK-W4-01 to 03).** The CTR-02 loader, the adoption report that reads the list and usage events, and the README plus the live PostgreSQL check. Proves REQ-14, REQ-17, and on PostgreSQL the search (REQ-01), a member's record read (REQ-05), a sync with a tier change (REQ-11) and the adoption report (REQ-14), which are the requirements the PRD marks `live`.
 
 ## manifest
 
@@ -105,14 +108,17 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
 {
   "prd": "project-portfolio",
   "grounding": "docs/grounding/project-portfolio/report.md",
-  "round": 1,
+  "round": 2,
   "read": [
     "docs/grounding/project-portfolio/report.md",
     "docs/grounding/project-portfolio/prd.md",
     "docs/grounding/project-portfolio/questions.md",
     ".harness/profile.yaml",
     "AGENTS.md",
-    "README.md"
+    "README.md",
+    "docs/spec/project-portfolio/questions.md",
+    "docs/spec/project-portfolio/review.md",
+    "docs/specification/adr/adr-0001-tier-enforcement-in-repository.md"
   ],
   "behaviour": [
     {
@@ -248,6 +254,11 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
       "id": "ACT-16",
       "req": "REQ-15",
       "proof": "unit"
+    },
+    {
+      "id": "ACT-17",
+      "req": "REQ-15",
+      "proof": "unit"
     }
   ],
   "interfaces": [
@@ -275,7 +286,7 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
       "resolves": [
         "GRI-06"
       ],
-      "decision": "Read the directory through a DirectoryPort. The POC ships one FileDirectoryAdapter that reads a seeded JSON fixture of identity, roles and project memberships. python -m portfolio.sync (run by hand or a trivial scheduler) replaces the stored copy in one transaction and records last_success_at. The API compares last_success_at with now on every request (24 h limit, REQ-11). A missing copy entry or a stale copy gives the anonymised tier (REQ-12). GET /api/v1/admin/sync-status is kept. A real directory adapter is a later initiative behind the same port.",
+      "decision": "Read the directory through a DirectoryPort. The POC ships one FileDirectoryAdapter that reads a seeded JSON fixture of identity, roles and project memberships. python -m portfolio.sync (run by hand or a trivial scheduler) replaces the stored copy in one transaction and records last_success_at. The API compares last_success_at with now on every request (24 h limit, REQ-11). A missing copy entry or a stale copy gives the anonymised tier (REQ-12). GET /api/v1/admin/sync-status is kept; the sync.stale alert is written by requests and by a failed sync run, not only by the endpoint (BEH-08). A real directory adapter is a later initiative behind the same port.",
       "rationale": "One writer to the copy, and a staleness check that works even if the job dies; the ADR test fails because the port keeps the schedule easy to change later.",
       "q": "Q1"
     },
@@ -304,7 +315,7 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
       "resolves": [
         "GRI-06"
       ],
-      "decision": "SQLAlchemy 2 with Alembic migrations. PostgreSQL in production; in-memory SQLite for unit and acceptance tests with portable lowercase LIKE search. Records carry an integer version for optimistic concurrency and each save a unique request_id for idempotency. Retention runs through python -m portfolio.purge (usage events 400 days, OPQ-02); the directory copy for a person absent from the latest snapshot is deleted by the sync.",
+      "decision": "SQLAlchemy 2 with Alembic migrations. PostgreSQL in production; in-memory SQLite for unit and acceptance tests with portable lowercase LIKE search. Records carry an integer version for optimistic concurrency and each save a unique request_id for idempotency. Retention runs through python -m portfolio.purge (usage events 400 days, OPQ-02); the directory copy for a person absent from the latest snapshot is deleted by the sync. Q8: stays tdd-only because records are reached only through the repository and Alembic migrations, so a later initiative adds a field or swaps the engine without a change above them.",
       "rationale": "Fast self-contained tests with a production-grade store, and request_id plus version give REQ-09 without locks; the repository layer lets a later initiative swap the store.",
       "q": "Q3"
     },
@@ -322,7 +333,7 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
       "resolves": [
         "GRI-04"
       ],
-      "decision": "Versioned /api/v1 REST surface with a bearer token checked by a replaceable IdentityVerifier (POC: HMAC-signed tokens from a seeded file; OIDC is a later initiative). One error body {code, message, retryable, fields?} with 401, 403, 404, 409, 422, 503, and a 10 s server timeout returning 504 {code: timeout, retryable: true}, never a partial list or record. Responses are built per viewer.",
+      "decision": "Versioned /api/v1 REST surface with a bearer token checked by a replaceable IdentityVerifier (POC: HMAC-signed tokens from a seeded file; OIDC is a later initiative). One error body {code, message, retryable, fields?} with 401, 403, 404, 409, 422, 503, and a 10 s server timeout returning 504 {code: timeout, retryable: true}, never a partial list or record; 413 for an over-size upload. Tokens are base64url(payload).base64url(HMAC-SHA256(payload, AUTH_TOKEN_KEY)) with payload {sub, exp}, sub being the directory identity; python -m portfolio.auth mint <identity> issues one for the POC. Responses are built per viewer. Q8: stays tdd-only because IdentityVerifier is the seam and OIDC replaces the HMAC adapter without a change above it.",
       "rationale": "Keeps REQ-13 and the web repo's error and timeout states testable now and mirrors the directory port approach.",
       "q": "Q4"
     },
@@ -337,8 +348,8 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
       "resolves": [
         "GRI-06"
       ],
-      "decision": "Enforce the visibility tier in one viewer-aware repository over a single records table: an uncleared viewer's queries never select, match or return client_name or full_summary; responses use separate AnonymisedRecord and FullRecord types, and only the repository builds a FullRecord.",
-      "adr": "docs/specification/adr/adr-0001-tier-enforcement-in-repository.md",
+      "decision": "Enforce the visibility tier in one viewer-aware repository over a single records table: an uncleared viewer's queries never select, match or return client_name or full_summary; responses use separate AnonymisedRecord and FullRecord types, and only the repository builds a FullRecord. Supersedes ADR 0001 (Q7).",
+      "adr": "docs/specification/adr/adr-0002-tier-enforcement-in-repository.md",
       "q": "Q5"
     },
     {
@@ -363,6 +374,31 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
       ],
       "decision": "Four waves: 1 foundation (setup, store, error and sign-in layer); 2 directory, tiers and usage recorder; 3 records, search and read endpoints; 4 reference list, adoption report, run guide. Tier resolution comes before the repository because the repository takes a Viewer.",
       "rationale": "Each wave ends with a proof that does not need the next; the tier guard exists before any record can be read."
+    },
+    {
+      "id": "SDC-08",
+      "kind": "data-model",
+      "disposition": "tdd-only",
+      "refs": [
+        "REQ-15",
+        "REQ-11",
+        "REQ-12"
+      ],
+      "decision": "usage_event carries tier (full or anonymised), set from the record actually served; presales_full_open counts only pre_sales opens with tier full, so an anonymised open during a stale sync does not count as a full one.",
+      "rationale": "Local to one table and easily reversed, so the ADR test fails; it keeps the PRD's search and open event types.",
+      "q": "Q6"
+    },
+    {
+      "id": "SDC-09",
+      "kind": "data-model",
+      "disposition": "tdd-only",
+      "refs": [
+        "REQ-15",
+        "REQ-01"
+      ],
+      "decision": "A filter value is stored in the usage log only when it equals a value held on a stored record or is a period bound; any other value still searches and returns the empty list and is stored as other. Search text q is never stored.",
+      "rationale": "Keeps free text, which can carry a client name, out of a log read by people outside the cleared tier (PDC-14), without adding an error state the PRD does not describe.",
+      "q": "Q9"
     }
   ],
   "traces": [
@@ -401,7 +437,8 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
       ],
       "tasks": [
         "TSK-W3-01",
-        "TSK-W3-03"
+        "TSK-W3-03",
+        "TSK-W4-03"
       ],
       "acceptance": [
         "ACT-03"
@@ -468,7 +505,8 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
       "tasks": [
         "TSK-W1-02",
         "TSK-W2-01",
-        "TSK-W2-02"
+        "TSK-W2-02",
+        "TSK-W4-03"
       ],
       "acceptance": [
         "ACT-08",
@@ -507,7 +545,8 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
         "BEH-11"
       ],
       "tasks": [
-        "TSK-W4-02"
+        "TSK-W4-02",
+        "TSK-W4-03"
       ],
       "acceptance": [
         "ACT-11"
@@ -522,11 +561,13 @@ Each test is written by `/write-tests` under `tests/acceptance/core/`.
         "TSK-W1-02",
         "TSK-W2-03",
         "TSK-W3-03",
-        "TSK-W4-02"
+        "TSK-W4-02",
+        "TSK-W3-01"
       ],
       "acceptance": [
         "ACT-12",
-        "ACT-16"
+        "ACT-16",
+        "ACT-17"
       ]
     },
     {

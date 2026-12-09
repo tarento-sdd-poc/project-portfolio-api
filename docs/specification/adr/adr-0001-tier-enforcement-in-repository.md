@@ -1,11 +1,12 @@
 ---
-status: accepted
+status: superseded
 date: 2026-12-09
 concern: security-model
 decision-makers: tech-lead
 consulted: quality-engineer
 informed: software-engineer
 supersedes:
+superseded-by: adr-0002-tier-enforcement-in-repository.md
 ---
 
 # Enforce the visibility tier in one viewer-aware repository over a single records table

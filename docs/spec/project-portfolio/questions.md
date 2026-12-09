@@ -96,3 +96,70 @@ model: claude-sonnet-5-5
 - answer: A — one records table; a single Viewer-aware repository builds the column list so uncleared queries never select, match or return client_name or full_summary; separate AnonymisedRecord and FullRecord response types. Disposition adr-required, concern security-model.
 - round: 1
 - applies-to: 5
+
+## Q6 of 9 — What does a usage `open` event record, so the report can say "full record"?
+
+- question: Should the `open` event record which tier the record was served in, so the weekly measure counts only pre-sales opens that actually delivered a full record (requirement REQ-15)?
+- scenario: `/review-spec` found that requirement REQ-15 asks the report to show, per week, "whether a pre-sales user opened a full record", but behaviour BEH-12 stores only role, event type, filters, project key and time. During a stale sync (requirement REQ-11) or a missing directory entry (requirement REQ-12), a pre-sales viewer is served the anonymised record, and that open is indistinguishable from a full one, so the day-90 success measure (decision PDC-06, 10 of 13 weeks) would be overstated. The event table is stored data and the PRD declares personal data, so this is the tech lead's call.
+- example: A pre-sales viewer opens `PRJ-1042` in week 5 while the last sync is 25 h old. The viewer is served an `AnonymisedRecord`, and the event is stored as `role: pre_sales, event_type: open, tier: anonymised, project_key: PRJ-1042`. Week 5 reads `presales_full_open: false`. After the next sync, a second open is stored with `tier: full` and week 5 reads `true`.
+- recommendation: A — It keeps the PRD's `search` and `open` vocabulary and records one extra fact, the tier served, which holds no identity. It fails the ADR test: it is local to one table and easy to reverse, and there is only one real design.
+- options:
+  - A: Add a `tier` column (`full` or `anonymised`) to `usage_event`, set from the record actually served. `presales_full_open` is true for a week only if a `pre_sales` event with `tier: full` exists.. Pros: Exact, and the figure is right during stale or missing-directory periods. The value is a tier, not an identity, so nothing personal is added.. Cons: One more stored field than the PRD's event list names. The recorder needs the repository's result, so task TSK-W3-03 passes the served tier in..
+  - B: Keep the columns and split the event type: `open_full` when a `FullRecord` was served, `open` when an `AnonymisedRecord` was served.. Pros: No new column; the type carries the meaning.. Cons: The PRD's event types are `search` and `open`. The split changes that vocabulary, and every reader of the log has to know it..
+- raiser: tech-lead
+- blocks: false
+- kind: data-model
+- answer: A — Add a tier column (full or anonymised) to usage_event, set from the record actually served; presales_full_open is true for a week only if a pre_sales event with tier full exists. Disposition tdd-only.
+- round: 2
+- applies-to: 8
+
+## Q7 of 9 — How do we fix the strawman option in ADR 0001?
+
+- question: ADR 0001 is accepted and cannot be edited. How should the decision on where the tier is enforced (decision SDC-05) be re-recorded so that its Considered Options are all real?
+- scenario: `/review-spec` scored row S4 critical. Option C in ADR 0001 ("One table, fetch whole records and strip or filter in the API layer") reads and matches hidden fields for every viewer. That breaks decision PDC-11 (search only the fields the viewer can see) and the PRD Security NFR ("never searchable by one"), and the ADR test says an option that breaks the PRD is a strawman, not an option. The chosen outcome (single viewer-aware repository, requirements REQ-02 and REQ-06) is not in question; only the options list is. The only compliant route is a new ADR that supersedes ADR 0001 on the same concern, `security-model`.
+- example: ADR 0002, "Enforce the visibility tier in one viewer-aware repository over a single records table (supersedes ADR 0001)": same outcome, `supersedes: adr-0001-tier-enforcement-in-repository`. Considered Options: the repository option and the two-tables option. ADR 0001 stays on disk with its status changed to `superseded` by the tool, never edited by hand.
+- recommendation: A — It removes the strawman with the least new design, and both remaining options satisfy the PRD and behave differently at run time. B adds an option the POC cannot test.
+- options:
+  - A: ADR 0002 supersedes ADR 0001, same decision. Considered Options are the two that satisfy the PRD: one table with the viewer-aware repository, or two tables (`project_public`, `project_restricted`) joined only for cleared viewers. The old option C appears under Context as rejected because it breaks decision PDC-11.. Pros: Smallest change; the ADR test passes on A and B at run time (hidden columns never read, versus never joined).. Cons: Two ADR files cover one decision until the supersede is read; reviewers follow one link..
+  - B: ADR 0002 supersedes ADR 0001 and replaces option C with a third viable option: one table, with the database enforcing the tier through two database roles and column grants that the repository switches between.. Pros: A real third alternative with a different run-time guarantee (the database refuses a hidden column).. Cons: The tests run on in-memory SQLite, which has no column grants, so the option can be proven only in the live PostgreSQL check; it adds setup to a POC..
+  - C: Leave ADR 0001 as it is and record the point only in the spec.. Pros: No new file.. Cons: The strawman stays in the accepted record, so row S4 fails again and the spec loops without improving..
+- raiser: tech-lead
+- blocks: false
+- kind: adr
+- answer: A — ADR 0002 supersedes ADR 0001 with the same decision; Considered Options are the repository option and the two-tables option; the old option C is recorded under Context as rejected because it breaks PDC-11. Disposition adr-required, concern security-model.
+- round: 2
+- applies-to: 5
+
+## Q8 of 9 — Do the store choice and the token scheme need an ADR?
+
+- question: Should decision SDC-03 (PostgreSQL with SQLAlchemy and Alembic, tested on SQLite) and decision SDC-04 (HMAC tokens behind a replaceable `IdentityVerifier`) stay `tdd-only`, or does either pass the ADR test and need its own record?
+- scenario: `/review-spec` row S4 asks whether anything hard to reverse was played down to `tdd-only`. Both decisions reference stored data or personal data, so the tech lead decides the disposition. The later initiatives (decision PDC-02: onboarding, induction, commercials) will add fields to the same store and sit behind the same sign-in, so both choices outlive this initiative. The ADR test also needs two options that satisfy the PRD and differ at run time, one concern each, and no ADR of this initiative on the same concern. ADR 0002 covers `security-model`, so a token-scheme ADR would have to take a different concern, such as `integration-pattern`.
+- example: "SDC-03 stays `tdd-only`: records live behind the repository and Alembic migrations, so a later initiative adds a column or swaps the engine without touching callers. SDC-04 stays `tdd-only`: `IdentityVerifier` is the seam, and OIDC replaces the HMAC adapter without a change above it."
+- recommendation: A — The two ports make both choices easy to reverse, which fails the "reversing is costly" part of the ADR test; the repository itself is already recorded in ADR 0002. I'd say so in the spec decision text so S4 can see it was weighed.
+- options:
+  - A: Both stay `tdd-only`. The spec already records each decision and its reason.. Pros: No extra files. The port and the repository layer keep both swappable (the directory port approach, `IdentityVerifier`), so reversing costs little.. Cons: If a later initiative changes the store or the sign-in, it finds the reason only inside this spec..
+  - B: SDC-03 becomes `adr-required` (concern `data-authority`); SDC-04 stays `tdd-only`.. Pros: The store is the part a later initiative cannot easily swap once records exist, and the ADR names the viable alternative (a document store).. Cons: A document store would also satisfy the PRD, but the POC never considered it, so the ADR may be written after the fact..
+  - C: Both become `adr-required` (SDC-03 `data-authority`, SDC-04 `integration-pattern`).. Pros: Strongest record for both.. Cons: SDC-04 passes only one part of the test: the replaceable verifier makes it cheap to reverse, so the ADR would restate the spec..
+- raiser: tech-lead
+- blocks: false
+- kind: data-model
+- answer: A — Both SDC-03 and SDC-04 stay tdd-only; the spec decision text states that the ports make each easy to reverse.
+- round: 2
+- applies-to: 3
+
+## Q9 of 9 — What may a usage-log filter value contain?
+
+- question: Should the search filters (`industry`, `domain`, `stack`, `status`) accept only known values, so the usage log never stores free text (requirement REQ-15, decision PDC-14)?
+- scenario: `/review-spec` row S6 found that behaviour BEH-12 stores "filter names and values applied", and the spec never says the values are limited. If `domain` or `stack` take any string, a pre-sales user could type a client name into a filter. That value would be stored in `usage_event` for 400 days and read by the product owner, who is outside the cleared tier. Decision PDC-14 stopped keeping search text for exactly this reason. The log is stored data with personal-data exposure, so this is the tech lead's call. Filtering against known values is also visible to users (a typed value that matches nothing), so it has to stay inside the PRD.
+- example: "Filter values are stored only when they equal a value held on a stored record (industry, domain, stack, status) or are a period bound; any other value is searched as given, returns the empty list, and is logged as `other`. Search text `q` is never stored."
+- recommendation: B — It keeps free text out of the log while still returning the empty list the PRD asks for (requirement REQ-03), so no user-visible behaviour changes. A would add an error state the PRD does not describe, which is a product question, and C drops data the PRD says is kept.
+- options:
+  - A: Filter values are matched against the values that exist on stored records (an unknown value returns 422 `validation` naming the filter, and nothing is logged). The log keeps only values that exist.. Pros: The log can never hold a typed client name unless the value is already a record field.. Cons: A filter value that exists nowhere returns 422 instead of an empty list. Requirement REQ-03 asks for an empty result, so the web repo handles one more state..
+  - B: Filter values are stored only if they match a stored value; an unknown value still searches (empty list) and is logged as `other`.. Pros: An unknown filter still returns the empty list, so the empty-result state (requirement REQ-03) is the only one the web repo needs.. Cons: The list of known values is queried on each search, and `other` hides what people tried to filter on..
+  - C: Store filter names only and drop the values from the log.. Pros: Simplest; no free text can reach the log.. Cons: The PRD says the event keeps "the filters applied"; dropping the values loses what pre-sales looked for, which the report may use..
+- raiser: tech-lead
+- blocks: false
+- kind: data-model
+- answer: B — Filter values are stored only if they match a stored record value or are a period bound; an unknown value still searches (empty list) and is logged as other. Search text q is never stored. Disposition tdd-only.
+- round: 2
+- applies-to: 9
