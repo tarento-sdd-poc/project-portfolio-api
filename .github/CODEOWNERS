@@ -1,0 +1,6 @@
+# Generated from REVIEWERS blocking entries.
+# Thresholds and advisory entries are Mandate-only; GitHub enforces blocking paths only.
+# Both files are read from the base branch (develop).
+
+docs/spec/ @tarento-sdd-poc/tarento-sdd-poc-design
+.github/workflows/ @tarento-sdd-poc/tarento-sdd-poc-release
