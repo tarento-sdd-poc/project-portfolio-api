@@ -12,7 +12,7 @@ model: claude-sonnet-5-5
 
 # Test cases — project-portfolio
 
-Written for the software engineer who turns each case into an executable test, and the reviewer who checks it. Every case is observed at the HTTP surface, the directory sync run, the reference-list upload, the token command or the retention command, in the spec's terms. Round 2: revised with the spec after the round 1 review (tier on usage events, the `sync.stale` alert, CTR-02 limits, filters, health probe).
+Written for the software engineer who turns each case into an executable test, and the reviewer who checks it. Every case is observed at the HTTP surface, the directory sync run, the reference-list upload, the token command or the retention command, in the spec's terms. Round 3: revised with the spec after the round 2 review (maintainer rights while the copy is stale, search text kept out of logs, broader purge, record and report shapes, never-synced sync failure).
 
 ## cases
 
@@ -196,7 +196,7 @@ Written for the software engineer who turns each case into an executable test, a
 - covers: ACT-15, TSK-W2-02
 - given: an app administrator, a recent sync, and an employee
 - when: each asks for the sync status
-- then: the administrator gets the last success time, its age in hours and stale false (stale true when 25 hours old); the employee gets 403
+- then: the administrator gets last success time, age in hours and stale false (stale true when 25 hours old, and last success null with age null and stale true when never synced); the employee gets 403
 
 ### TCS-27 — BEH-09 negative
 
@@ -259,7 +259,7 @@ Written for the software engineer who turns each case into an executable test, a
 - covers: ACT-11, TSK-W4-02
 - given: a loaded reference list of 10 rows as of 2026-12-01 (earlier list as of 2026-06-01) and 4 complete records whose keys are in it
 - when: the product owner opens the adoption report
-- then: coverage is 40% with as-of 2026-12-01 and the earlier as-of 2026-06-01
+- then: coverage is 40.0 (percent) with as-of 2026-12-01 and the earlier as-of 2026-06-01, and each weekly entry has the week, presales_full_open and complete
 
 ### TCS-36 — BEH-11 negative
 
@@ -273,7 +273,7 @@ Written for the software engineer who turns each case into an executable test, a
 - covers: ACT-12, TSK-W2-03, TSK-W3-03
 - given: a pre-sales viewer, records for industry banking, and usage events read back
 - when: they search with filter industry banking and text "Acme", and open PRJ-1042
-- then: two events are stored (search, open) with role pre_sales, event type, filters {industry: banking}, project key on the open, tier full on the open and a time, with no user identifier and no search text
+- then: two events are stored (search, open) with role pre_sales, event type, filters {industry: banking}, project key on the open, tier full on the open and a time, with no user identifier and no search text; the search event's tier is full because the result held a full record
 
 ### TCS-38 — BEH-12 negative
 
@@ -312,10 +312,10 @@ Written for the software engineer who turns each case into an executable test, a
 
 ### TCS-43 — BEH-12 happy
 
-- covers: ACT-16, TSK-W2-03
-- given: usage events 401 and 399 days old
+- covers: ACT-16, TSK-W2-03, TSK-W1-02
+- given: usage events, failed-write counts and idempotency save records 401 and 399 days old
 - when: the retention purge command runs
-- then: the 401-day events are deleted and the 399-day events remain
+- then: the 401-day usage events, failed-write counts and save records are deleted and the 399-day ones remain
 
 ### TCS-44 — CTR-02 happy
 
@@ -359,9 +359,44 @@ Written for the software engineer who turns each case into an executable test, a
 - when: they upload it
 - then: the list is replaced and its as_of is added to history, same as for delivery leadership
 
+### TCS-50 — BEH-08 negative
+
+- covers: ACT-15, TSK-W2-01
+- given: a directory that has never been synced (no last success recorded), an unreadable directory source and a log capture
+- when: the directory sync runs
+- then: it exits non-zero, logs an ERROR line sync.stale, and records no last success time
+
+### TCS-51 — BEH-05 negative
+
+- covers: ACT-18, TSK-W2-02, TSK-W3-02, TSK-W3-03
+- given: a person who left PRJ-1042 in the directory but is still listed as a member in a copy last synced 25 hours ago, and a draft of PRJ-1042
+- when: they save PRJ-1042, open PRJ-1042, and open the draft
+- then: the save is refused with 403 forbidden and the body holds no client name or full summary; the open has no client_name or full_summary key and meta.editable false, with meta.notice full_details_unavailable; the draft returns 404 not_found; after a successful sync the same person (no longer a member) is still refused
+
+### TCS-52 — BEH-02 negative
+
+- covers: ACT-19, TSK-W1-03, TSK-W3-03
+- given: a signed-in pre-sales viewer and a log capture covering the server's access log, error log and usage log
+- when: they search with text "Acme Bank" and then trigger a 504 timeout search with the same text
+- then: no log record from either request contains "Acme Bank", and no usage event holds it
+
+### TCS-53 — BEH-12 happy
+
+- covers: ACT-12, TSK-W3-03, TSK-W2-03
+- given: a pre-sales viewer and an uncleared employee, and records that the pre-sales viewer is cleared for
+- when: each searches with a filter that matches those records
+- then: the pre-sales viewer's search event has tier full and the employee's has tier anonymised; neither event enters the weekly series as an open
+
+### TCS-54 — BEH-05 happy
+
+- covers: ACT-03, ACT-07, TSK-W3-02, TSK-W3-03
+- given: a member of PRJ-1042 with a complete record at version 3
+- when: they read PRJ-1042 and then save it with the version read
+- then: the read returns project_key, status_state complete, version 3 and the full fields; the save returns 200 with a record at version 4 and meta.editable true; a reader who is not cleared sees neither status_state nor version
+
 ## coverage
 
-Every acceptance item ACT-01 to ACT-17 is covered by at least one case. Every task is covered except TSK-W1-01 and TSK-W4-03, declared below.
+Every acceptance item ACT-01 to ACT-19 is covered by at least one case. Every task is covered except TSK-W1-01 and TSK-W4-03, declared below.
 
 - TSK-W1-01: Project setup has no boundary behaviour; it is proven by the whole suite being collected and run with one command, and its settings defaults are observed through the 24 hour, 10 second, alert interval and 400 day cases
 - TSK-W4-03: The run guide is read by inspection, and the live PostgreSQL check is skipped without a PostgreSQL instance and so cannot be proved by the unit and acceptance suite; the same behaviours are covered above on the test store
@@ -371,7 +406,7 @@ Every acceptance item ACT-01 to ACT-17 is covered by at least one case. Every ta
 ```json
 {
   "spec": "docs/spec/project-portfolio/spec.md",
-  "round": 2,
+  "round": 3,
   "read": [
     "docs/spec/project-portfolio/spec.md",
     "docs/spec/project-portfolio/manifest.yaml"
@@ -681,7 +716,7 @@ Every acceptance item ACT-01 to ACT-17 is covered by at least one case. Every ta
       "path": "happy",
       "given": "an app administrator, a recent sync, and an employee",
       "when": "each asks for the sync status",
-      "then": "the administrator gets the last success time, its age in hours and stale false (stale true when 25 hours old); the employee gets 403"
+      "then": "the administrator gets last success time, age in hours and stale false (stale true when 25 hours old, and last success null with age null and stale true when never synced); the employee gets 403"
     },
     {
       "id": "TCS-27",
@@ -785,7 +820,7 @@ Every acceptance item ACT-01 to ACT-17 is covered by at least one case. Every ta
       "path": "happy",
       "given": "a loaded reference list of 10 rows as of 2026-12-01 (earlier list as of 2026-06-01) and 4 complete records whose keys are in it",
       "when": "the product owner opens the adoption report",
-      "then": "coverage is 40% with as-of 2026-12-01 and the earlier as-of 2026-06-01"
+      "then": "coverage is 40.0 (percent) with as-of 2026-12-01 and the earlier as-of 2026-06-01, and each weekly entry has the week, presales_full_open and complete"
     },
     {
       "id": "TCS-36",
@@ -809,7 +844,7 @@ Every acceptance item ACT-01 to ACT-17 is covered by at least one case. Every ta
       "path": "happy",
       "given": "a pre-sales viewer, records for industry banking, and usage events read back",
       "when": "they search with filter industry banking and text \"Acme\", and open PRJ-1042",
-      "then": "two events are stored (search, open) with role pre_sales, event type, filters {industry: banking}, project key on the open, tier full on the open and a time, with no user identifier and no search text"
+      "then": "two events are stored (search, open) with role pre_sales, event type, filters {industry: banking}, project key on the open, tier full on the open and a time, with no user identifier and no search text; the search event's tier is full because the result held a full record"
     },
     {
       "id": "TCS-38",
@@ -877,13 +912,14 @@ Every acceptance item ACT-01 to ACT-17 is covered by at least one case. Every ta
       "id": "TCS-43",
       "covers": [
         "ACT-16",
-        "TSK-W2-03"
+        "TSK-W2-03",
+        "TSK-W1-02"
       ],
       "boundary": "BEH-12",
       "path": "happy",
-      "given": "usage events 401 and 399 days old",
+      "given": "usage events, failed-write counts and idempotency save records 401 and 399 days old",
       "when": "the retention purge command runs",
-      "then": "the 401-day events are deleted and the 399-day events remain"
+      "then": "the 401-day usage events, failed-write counts and save records are deleted and the 399-day ones remain"
     },
     {
       "id": "TCS-44",
@@ -955,6 +991,72 @@ Every acceptance item ACT-01 to ACT-17 is covered by at least one case. Every ta
       "given": "an app administrator and a valid CSV",
       "when": "they upload it",
       "then": "the list is replaced and its as_of is added to history, same as for delivery leadership"
+    },
+    {
+      "id": "TCS-50",
+      "covers": [
+        "ACT-15",
+        "TSK-W2-01"
+      ],
+      "boundary": "BEH-08",
+      "path": "negative",
+      "given": "a directory that has never been synced (no last success recorded), an unreadable directory source and a log capture",
+      "when": "the directory sync runs",
+      "then": "it exits non-zero, logs an ERROR line sync.stale, and records no last success time"
+    },
+    {
+      "id": "TCS-51",
+      "covers": [
+        "ACT-18",
+        "TSK-W2-02",
+        "TSK-W3-02",
+        "TSK-W3-03"
+      ],
+      "boundary": "BEH-05",
+      "path": "negative",
+      "given": "a person who left PRJ-1042 in the directory but is still listed as a member in a copy last synced 25 hours ago, and a draft of PRJ-1042",
+      "when": "they save PRJ-1042, open PRJ-1042, and open the draft",
+      "then": "the save is refused with 403 forbidden and the body holds no client name or full summary; the open has no client_name or full_summary key and meta.editable false, with meta.notice full_details_unavailable; the draft returns 404 not_found; after a successful sync the same person (no longer a member) is still refused"
+    },
+    {
+      "id": "TCS-52",
+      "covers": [
+        "ACT-19",
+        "TSK-W1-03",
+        "TSK-W3-03"
+      ],
+      "boundary": "BEH-02",
+      "path": "negative",
+      "given": "a signed-in pre-sales viewer and a log capture covering the server's access log, error log and usage log",
+      "when": "they search with text \"Acme Bank\" and then trigger a 504 timeout search with the same text",
+      "then": "no log record from either request contains \"Acme Bank\", and no usage event holds it"
+    },
+    {
+      "id": "TCS-53",
+      "covers": [
+        "ACT-12",
+        "TSK-W3-03",
+        "TSK-W2-03"
+      ],
+      "boundary": "BEH-12",
+      "path": "happy",
+      "given": "a pre-sales viewer and an uncleared employee, and records that the pre-sales viewer is cleared for",
+      "when": "each searches with a filter that matches those records",
+      "then": "the pre-sales viewer's search event has tier full and the employee's has tier anonymised; neither event enters the weekly series as an open"
+    },
+    {
+      "id": "TCS-54",
+      "covers": [
+        "ACT-03",
+        "ACT-07",
+        "TSK-W3-02",
+        "TSK-W3-03"
+      ],
+      "boundary": "BEH-05",
+      "path": "happy",
+      "given": "a member of PRJ-1042 with a complete record at version 3",
+      "when": "they read PRJ-1042 and then save it with the version read",
+      "then": "the read returns project_key, status_state complete, version 3 and the full fields; the save returns 200 with a record at version 4 and meta.editable true; a reader who is not cleared sees neither status_state nor version"
     }
   ],
   "not_covered": [
