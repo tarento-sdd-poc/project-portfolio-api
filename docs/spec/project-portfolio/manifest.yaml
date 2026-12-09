@@ -1,0 +1,710 @@
+{
+  "apiVersion": "prayog/v1",
+  "kind": "WorkManifest",
+  "initiative": "project-portfolio",
+  "area": "core",
+  "stamp": {
+    "contract-version": "3",
+    "skill": "write-spec",
+    "lane": "spec",
+    "role": "tech-lead"
+  },
+  "work": [
+    {
+      "wave": 1,
+      "tasks": [
+        {
+          "id": "TSK-W1-01",
+          "title": "Project setup: pyproject, pytest config, settings",
+          "kind": "build",
+          "implements": [
+            "REQ-01"
+          ],
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/__init__.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/config.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_config.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "decisions"
+            ],
+            "adrs": [],
+            "code-paths": []
+          },
+          "depends_on": [],
+          "exit": {
+            "criteria": [
+              "pip install -e .[dev] succeeds",
+              "python -m pytest collects tests/acceptance and tests/unit (testpaths) with no error",
+              "Settings read DATABASE_URL, REQUEST_TIMEOUT_S (default 10), SYNC_MAX_AGE_HOURS (default 24), USAGE_RETENTION_DAYS (default 400) from the environment"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_config.py -q",
+              "expected": "passed"
+            }
+          }
+        },
+        {
+          "id": "TSK-W1-02",
+          "title": "Database models and the first Alembic migration",
+          "kind": "build",
+          "implements": [
+            "REQ-07",
+            "REQ-09",
+            "REQ-11",
+            "REQ-15",
+            "REQ-17"
+          ],
+          "files": [
+            {
+              "path": "src/portfolio/db.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/models.py",
+              "action": "create"
+            },
+            {
+              "path": "alembic.ini",
+              "action": "create"
+            },
+            {
+              "path": "migrations/env.py",
+              "action": "create"
+            },
+            {
+              "path": "migrations/versions/0001_initial.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_models.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "data",
+              "decisions"
+            ],
+            "adrs": [],
+            "code-paths": []
+          },
+          "depends_on": [
+            "TSK-W1-01"
+          ],
+          "exit": {
+            "criteria": [
+              "Tables project, save_receipt, directory_person, directory_membership, sync_state, usage_event, usage_write_failure, reference_list, reference_list_row exist after alembic upgrade head",
+              "The unique constraint on save_receipt.request_id and the version column on project are enforced in the in-memory SQLite test database"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_models.py -q",
+              "expected": "passed"
+            }
+          }
+        },
+        {
+          "id": "TSK-W1-03",
+          "title": "Error body, 10 s timeout, identity verifier and app factory",
+          "kind": "build",
+          "implements": [
+            "REQ-13"
+          ],
+          "files": [
+            {
+              "path": "src/portfolio/errors.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/auth.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/main.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/api/__init__.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_auth.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_errors.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "behaviour",
+              "interfaces",
+              "decisions"
+            ],
+            "adrs": [],
+            "code-paths": []
+          },
+          "depends_on": [
+            "TSK-W1-01"
+          ],
+          "exit": {
+            "criteria": [
+              "A request with no token or a bad token returns 401 with body {code: unauthenticated, retryable: false} and no project content",
+              "Every error response has the shape {code, message, retryable, fields?}",
+              "A handler running over REQUEST_TIMEOUT_S returns 504 {code: timeout, retryable: true} and no body data",
+              "create_app() includes the router of every module in portfolio.api"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_auth.py tests/unit/test_errors.py -q",
+              "expected": "passed"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "tasks": [
+        {
+          "id": "TSK-W2-01",
+          "title": "DirectoryPort, FileDirectoryAdapter, fixture and python -m portfolio.sync",
+          "kind": "build",
+          "implements": [
+            "REQ-11",
+            "REQ-12"
+          ],
+          "files": [
+            {
+              "path": "src/portfolio/directory.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/sync.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/fixtures/directory.json",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_sync.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "behaviour",
+              "interfaces",
+              "data",
+              "decisions"
+            ],
+            "adrs": [],
+            "code-paths": []
+          },
+          "depends_on": [
+            "TSK-W1-02"
+          ],
+          "exit": {
+            "criteria": [
+              "A valid fixture replaces the stored directory copy in one transaction and records last_success_at",
+              "A person missing from the new snapshot is deleted from the copy",
+              "A missing or malformed fixture leaves the copy and last_success_at unchanged and exits non-zero",
+              "An unknown role name in the fixture is dropped (treated as no role)"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_sync.py -q",
+              "expected": "passed"
+            }
+          }
+        },
+        {
+          "id": "TSK-W2-02",
+          "title": "Viewer resolution, staleness rule, sync-status endpoint",
+          "kind": "build",
+          "implements": [
+            "REQ-11",
+            "REQ-12",
+            "REQ-13"
+          ],
+          "files": [
+            {
+              "path": "src/portfolio/tiers.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/api/deps.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/api/sync_status.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_tiers.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "behaviour",
+              "interfaces",
+              "decisions"
+            ],
+            "adrs": [],
+            "code-paths": []
+          },
+          "depends_on": [
+            "TSK-W2-01",
+            "TSK-W1-03"
+          ],
+          "exit": {
+            "criteria": [
+              "A viewer with no copy entry, or a copy older than 24 h, resolves to the anonymised tier",
+              "A viewer who the copy says is cleared but is withheld because the sync is stale carries notice full_details_unavailable",
+              "GET /api/v1/admin/sync-status returns last_success_at, age_hours and stale, to app administrators only, and logs an ERROR line sync.stale when stale"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_tiers.py -q",
+              "expected": "passed"
+            }
+          }
+        },
+        {
+          "id": "TSK-W2-03",
+          "title": "Usage recorder and retention purge",
+          "kind": "build",
+          "implements": [
+            "REQ-15"
+          ],
+          "files": [
+            {
+              "path": "src/portfolio/usage.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/purge.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_usage.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "behaviour",
+              "data",
+              "decisions"
+            ],
+            "adrs": [],
+            "code-paths": []
+          },
+          "depends_on": [
+            "TSK-W1-02"
+          ],
+          "exit": {
+            "criteria": [
+              "record_event stores role, event type, filter names and values applied, project key, time, with no user id and no search text",
+              "A failing write is swallowed, counted in usage_write_failure for that week, and logged",
+              "python -m portfolio.purge deletes usage events older than USAGE_RETENTION_DAYS"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_usage.py -q",
+              "expected": "passed"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "wave": 3,
+      "tasks": [
+        {
+          "id": "TSK-W3-01",
+          "title": "Record schemas and the viewer-aware repository",
+          "kind": "build",
+          "implements": [
+            "REQ-01",
+            "REQ-02",
+            "REQ-05",
+            "REQ-06",
+            "REQ-07"
+          ],
+          "files": [
+            {
+              "path": "src/portfolio/schemas.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/repository.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_repository.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_tier_boundary.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "behaviour",
+              "data",
+              "decisions"
+            ],
+            "adrs": [
+              "docs/specification/adr/adr-0001-tier-enforcement-in-repository.md"
+            ],
+            "code-paths": []
+          },
+          "depends_on": [
+            "TSK-W2-02",
+            "TSK-W1-02"
+          ],
+          "exit": {
+            "criteria": [
+              "Search for text found only in client_name or full_summary returns nothing for an uncleared viewer and the project for a cleared one",
+              "An uncleared viewer's statements never name client_name or full_summary",
+              "Draft records are returned only to viewers who may edit them",
+              "Only repository.py references the hidden column names or builds a FullRecord (structural test)"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_repository.py tests/unit/test_tier_boundary.py -q",
+              "expected": "passed"
+            }
+          }
+        },
+        {
+          "id": "TSK-W3-02",
+          "title": "Record maintenance: validation, concurrency, idempotent save",
+          "kind": "build",
+          "implements": [
+            "REQ-07",
+            "REQ-08",
+            "REQ-09"
+          ],
+          "files": [
+            {
+              "path": "src/portfolio/records.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/api/records_write.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_records.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "behaviour",
+              "interfaces",
+              "data",
+              "decisions"
+            ],
+            "adrs": [],
+            "code-paths": []
+          },
+          "depends_on": [
+            "TSK-W3-01"
+          ],
+          "exit": {
+            "criteria": [
+              "PUT /api/v1/projects/{key} saves for a maintainer and returns 403 for anyone else",
+              "An anonymised summary containing the client name in any case returns 422 naming the field anonymised_summary and saves nothing",
+              "A save with an older version returns 409 record_changed; a repeated request_id returns the first result and adds no row"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_records.py -q",
+              "expected": "passed"
+            }
+          }
+        },
+        {
+          "id": "TSK-W3-03",
+          "title": "Search and record-read endpoints with usage events",
+          "kind": "build",
+          "implements": [
+            "REQ-01",
+            "REQ-02",
+            "REQ-05",
+            "REQ-06",
+            "REQ-15"
+          ],
+          "files": [
+            {
+              "path": "src/portfolio/api/search.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/api/projects.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_api_read.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "behaviour",
+              "interfaces",
+              "decisions"
+            ],
+            "adrs": [],
+            "code-paths": []
+          },
+          "depends_on": [
+            "TSK-W3-01",
+            "TSK-W2-03",
+            "TSK-W1-03"
+          ],
+          "exit": {
+            "criteria": [
+              "GET /api/v1/search applies the filters and text and returns an empty list when nothing matches",
+              "GET /api/v1/projects/{key} returns a FullRecord to a cleared viewer and an AnonymisedRecord with no client_name or full_summary key otherwise",
+              "Each search and each record open records one usage event without blocking the response when the write fails"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_api_read.py -q",
+              "expected": "passed"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "wave": 4,
+      "tasks": [
+        {
+          "id": "TSK-W4-01",
+          "title": "Reference-list loader and endpoint",
+          "kind": "build",
+          "implements": [
+            "REQ-17"
+          ],
+          "files": [
+            {
+              "path": "src/portfolio/reference_list.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/api/reference_list.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_reference_list.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "behaviour",
+              "interfaces",
+              "data",
+              "decisions"
+            ],
+            "adrs": [],
+            "code-paths": []
+          },
+          "depends_on": [
+            "TSK-W1-02",
+            "TSK-W2-02"
+          ],
+          "exit": {
+            "criteria": [
+              "A valid CSV with header exactly project_key,status and an as_of date replaces the list and appends its as-of date to history",
+              "Any invalid row, extra column or non-CSV body rejects the whole load with 422 listing rows by key (by row number when the key is missing) and keeps the previous list",
+              "Roles other than delivery leadership or app administrator get 403"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_reference_list.py -q",
+              "expected": "passed"
+            }
+          }
+        },
+        {
+          "id": "TSK-W4-02",
+          "title": "Adoption report endpoint",
+          "kind": "build",
+          "implements": [
+            "REQ-14",
+            "REQ-15"
+          ],
+          "files": [
+            {
+              "path": "src/portfolio/report.py",
+              "action": "create"
+            },
+            {
+              "path": "src/portfolio/api/report.py",
+              "action": "create"
+            },
+            {
+              "path": "tests/unit/test_report.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "behaviour",
+              "interfaces",
+              "data",
+              "decisions"
+            ],
+            "adrs": [],
+            "code-paths": []
+          },
+          "depends_on": [
+            "TSK-W4-01",
+            "TSK-W2-03"
+          ],
+          "exit": {
+            "criteria": [
+              "GET /api/v1/admin/adoption-report returns coverage with the list's as-of date and earlier as-of dates, or coverage unknown when no list is loaded",
+              "The weekly series shows zero as zero, counts a week once however many opens, and marks a week incomplete when a usage write failed",
+              "Anyone other than the product owner or an app administrator gets 403"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/unit/test_report.py -q",
+              "expected": "passed"
+            }
+          }
+        },
+        {
+          "id": "TSK-W4-03",
+          "title": "Run guide and live PostgreSQL check",
+          "kind": "build",
+          "implements": [
+            "REQ-01"
+          ],
+          "files": [
+            {
+              "path": "README.md",
+              "action": "modify"
+            },
+            {
+              "path": "tests/verify/test_postgres_live.py",
+              "action": "create"
+            }
+          ],
+          "context": {
+            "prd-sections": [
+              "requirements",
+              "contracts",
+              "nfr"
+            ],
+            "spec-sections": [
+              "decisions",
+              "waves"
+            ],
+            "adrs": [],
+            "code-paths": [
+              "README.md"
+            ]
+          },
+          "depends_on": [
+            "TSK-W3-03",
+            "TSK-W4-02"
+          ],
+          "exit": {
+            "criteria": [
+              "README.md states how to install, migrate, seed the directory fixture, run python -m portfolio.sync, start the API and run the tests",
+              "The search and save flows pass against a PostgreSQL database when DATABASE_URL points at one"
+            ],
+            "proof": {
+              "kind": "unit",
+              "command": "python -m pytest tests/verify -q",
+              "expected": "passed"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
