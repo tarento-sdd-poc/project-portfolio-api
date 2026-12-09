@@ -122,7 +122,8 @@
             "criteria": [
               "Tables project, save_receipt, directory_person, directory_membership, sync_state, usage_event, usage_write_failure, reference_list, reference_list_row exist after alembic upgrade head",
               "The unique constraint on save_receipt.request_id and the version column on project are enforced in the in-memory SQLite test database",
-              "usage_event has the column tier"
+              "usage_event has the column tier",
+              "save_receipt has a created_at column and usage_write_failure a week column, so purge can age both"
             ],
             "proof": {
               "kind": "unit",
@@ -188,7 +189,8 @@
               "Every error response has the shape {code, message, retryable, fields?}",
               "A handler running over REQUEST_TIMEOUT_S returns 504 {code: timeout, retryable: true} and no body data",
               "create_app() includes the router of every module in portfolio.api",
-              "A token has the form base64url(payload).base64url(HMAC-SHA256(payload, AUTH_TOKEN_KEY)) with payload {sub, exp}; a wrong signature or a past exp is refused, and python -m portfolio.auth mint <identity> prints a valid one"
+              "A token has the form base64url(payload).base64url(HMAC-SHA256(payload, AUTH_TOKEN_KEY)) with payload {sub, exp}; a wrong signature or a past exp is refused, and python -m portfolio.auth mint <identity> prints a valid one",
+              "The server's access log drops the query string of /api/v1/search (a logging filter on uvicorn.access installed by create_app), so a search text q never appears in a log line"
             ],
             "proof": {
               "kind": "unit",
@@ -252,7 +254,7 @@
               "A person missing from the new snapshot is deleted from the copy",
               "A missing or malformed fixture leaves the copy and last_success_at unchanged and exits non-zero",
               "An unknown role name in the fixture is dropped (treated as no role)",
-              "A run that fails while the stored last_success_at is older than SYNC_MAX_AGE_HOURS logs an ERROR line sync.stale and still exits non-zero"
+              "A run that fails while the stored last_success_at is older than SYNC_MAX_AGE_HOURS, or while no last_success_at has ever been recorded, logs an ERROR line sync.stale and still exits non-zero"
             ],
             "proof": {
               "kind": "unit",
@@ -311,7 +313,9 @@
               "A viewer with no copy entry, or a copy older than 24 h, resolves to the anonymised tier",
               "A viewer who the copy says is cleared but is withheld because the sync is stale carries notice full_details_unavailable",
               "GET /api/v1/admin/sync-status returns last_success_at, age_hours and stale, to app administrators only",
-              "Any request that finds the copy stale logs an ERROR line sync.stale, at most once per STALE_ALERT_INTERVAL_S per process, without the sync-status endpoint being called"
+              "Any request that finds the copy stale logs an ERROR line sync.stale, at most once per STALE_ALERT_INTERVAL_S per process, without the sync-status endpoint being called",
+              "While the copy is stale or never synced, the resolved Viewer is not a maintainer of any record, whatever the copy says (is_maintainer false), so no hidden field or write access follows",
+              "GET /api/v1/admin/sync-status returns {last_success_at (ISO UTC or null), age_hours (number or null), stale}"
             ],
             "proof": {
               "kind": "unit",
@@ -363,7 +367,9 @@
               "record_event stores role, event type, filter names and values applied, project key, time, with no user id and no search text",
               "A failing write is swallowed, counted in usage_write_failure for that week, and logged",
               "python -m portfolio.purge deletes usage events older than USAGE_RETENTION_DAYS",
-              "record_event stores tier (full or anonymised) with the event, and stores a filter value as other when it is not a value held on a stored record and not a period bound"
+              "record_event stores tier (full or anonymised) with the event, and stores a filter value as other when it is not a value held on a stored record and not a period bound",
+              "python -m portfolio.purge also deletes usage_write_failure rows and save_receipt rows older than USAGE_RETENTION_DAYS",
+              "record_event(session, event, known_values) takes the set of stored values per filter name from its caller (a mapping name -> set of str), so it is built and proved here without the repository; for a search event tier is full when any returned row is a FullRecord, else anonymised"
             ],
             "proof": {
               "kind": "unit",
@@ -434,7 +440,9 @@
               "Draft records are returned only to viewers who may edit them",
               "Only repository.py references the hidden column names or builds a FullRecord (structural test)",
               "The repository returns the set of values held on stored records for industry, domain, stack and status, which the usage recorder uses to accept a filter value",
-              "A member of one project is cleared for that project key only: a search for text found only in another project's client_name returns nothing, and the member's statements name the hidden columns only under a condition on their project keys"
+              "A member of one project is cleared for that project key only: a search for text found only in another project's client_name returns nothing, and the member's statements name the hidden columns only under a condition on their project keys",
+              "The repository exposes known_filter_values() returning {industry, domain, stack, status} -> set of str, the mapping the endpoints pass to record_event",
+              "A draft record is not found (None) for a viewer who is not a maintainer at that moment, and a viewer withheld by staleness is not a maintainer"
             ],
             "proof": {
               "kind": "unit",
@@ -489,7 +497,9 @@
               "PUT /api/v1/projects/{key} saves for a maintainer and returns 403 for anyone else",
               "An anonymised summary containing the client name in any case returns 422 naming the field anonymised_summary and saves nothing",
               "A save with an older version returns 409 record_changed; a repeated request_id returns the first result and adds no row",
-              "The PUT body is {version, request_id, industry, domain, tech_stack, period_start, period_end, status, client_name, full_summary, anonymised_summary} and a successful save returns 200 {record: FullRecord, meta: {editable: true, incomplete}}"
+              "The PUT body is {version, request_id, industry, domain, tech_stack, period_start, period_end, status, client_name, full_summary, anonymised_summary} and a successful save returns 200 {record: FullRecord, meta: {editable: true, incomplete}}",
+              "While the copy is stale, PUT returns 403 forbidden for a former maintainer still listed in the copy and the body holds no hidden field",
+              "The returned FullRecord carries status_state and the new version"
             ],
             "proof": {
               "kind": "unit",
@@ -532,6 +542,7 @@
             "spec-sections": [
               "behaviour",
               "interfaces",
+              "data",
               "decisions"
             ],
             "adrs": [],
@@ -548,7 +559,10 @@
               "GET /api/v1/projects/{key} returns a FullRecord to a cleared viewer and an AnonymisedRecord with no client_name or full_summary key otherwise",
               "Each search and each record open records one usage event without blocking the response when the write fails",
               "Every read response carries meta.notice (full_details_unavailable for a viewer the copy marks as cleared but who is withheld, else null), and a record read carries meta.editable true for a maintainer of that record and false otherwise",
-              "Each usage event carries the tier of what was served (full for a FullRecord, anonymised for an AnonymisedRecord), and a search with an unknown filter value returns an empty list and stores that value as other"
+              "Each usage event carries the tier of what was served (full for a FullRecord, anonymised for an AnonymisedRecord), and a search with an unknown filter value returns an empty list and stores that value as other",
+              "Opening a draft as a non-maintainer, or as a maintainer while the copy is stale, returns 404 not_found with no hidden field in the body",
+              "Search results and a record open use the schemas of the spec's interfaces section (AnonymisedRecord and FullRecord fields, FullRecord adding status_state and version), and a search with q 'Acme Bank' leaves no log record containing that text",
+              "The endpoints pass repository.known_filter_values() to record_event, and a search event's tier is full when any returned row is a FullRecord"
             ],
             "proof": {
               "kind": "unit",
@@ -662,7 +676,8 @@
               "GET /api/v1/admin/adoption-report returns coverage with the list's as-of date and earlier as-of dates, or coverage unknown when no list is loaded",
               "The weekly series shows zero as zero, counts a week once however many opens, and marks a week incomplete when a usage write failed",
               "Anyone other than the product owner or an app administrator gets 403",
-              "presales_full_open is true for a week only when the week holds a pre_sales open event with tier full; a pre_sales open with tier anonymised leaves the week false"
+              "presales_full_open is true for a week only when the week holds a pre_sales open event with tier full; a pre_sales open with tier anonymised leaves the week false",
+              "The response is {coverage (percent, one decimal, or \"unknown\"), as_of, earlier_as_of, weeks: [{week, presales_full_open, complete}]}"
             ],
             "proof": {
               "kind": "unit",
@@ -715,7 +730,8 @@
             "criteria": [
               "README.md states how to install, migrate, seed the directory fixture, run python -m portfolio.sync, mint a token with python -m portfolio.auth mint, start the API and run the tests",
               "README.md documents an hourly schedule for python -m portfolio.sync and an alerting rule on the log line sync.stale",
-              "With DATABASE_URL pointing at PostgreSQL, tests/verify passes the search (REQ-01), a member's record read (REQ-05), a sync that adds then removes a project member (REQ-11) and the adoption report (REQ-14); with DATABASE_URL unset or not PostgreSQL the tests are skipped"
+              "With DATABASE_URL pointing at PostgreSQL, tests/verify passes the search (REQ-01), a member's record read (REQ-05), a sync that adds then removes a project member (REQ-11) and the adoption report (REQ-14); with DATABASE_URL unset or not PostgreSQL the tests are skipped",
+              "README.md states that POSTGRES_TEST_URL is a PostgreSQL database the tester provides (for example a local container) and that the live proof needs it, and that the server is started with access logging that omits the query string"
             ],
             "proof": {
               "kind": "live",
