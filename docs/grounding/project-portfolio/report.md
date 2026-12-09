@@ -12,7 +12,7 @@ model: claude-sonnet-5-5
 
 # Grounding report — project-portfolio
 
-PRD snapshot: `docs/grounding/project-portfolio/prd.md`, equal to meta `develop` (PR #3 merged; last change b25cc4db43272d51ac8bcfb41980c1890db06f7f).
+PRD snapshot: `docs/grounding/project-portfolio/prd.md`, equal to meta `develop` (PR #3 merged; last change b634e5f203699553d17a4dac1e398bd7628b0cb3).
 
 ## in-or-out
 
@@ -36,7 +36,7 @@ Nothing is built. This repo holds harness files only: no `src/`, no `pyproject.t
 
 ## impact
 
-No existing behaviour, data or callers change: the service is new. The only outside effect is on meta: the PRD wording "one app repo" (OPQ-03) changes after Q2, and the catalog status of both repos goes from `planned` to `live`.
+No existing behaviour, data or callers change: the service is new. The only outside effect is on meta: the PRD wording "one app repo" (OPQ-03) was revised by the PM into decision PDC-25 (two repos), and the catalog status of both repos goes from `planned` to `live`.
 
 ## harness
 
@@ -51,14 +51,14 @@ No test command exists (no build manifest). `tests/acceptance/` exists but is em
 ## questions
 
 - Q1 (OPQ-02, retention): answered A, PRD default kept; `changes_prd: false`.
-- Q2 (OPQ-03, repo shape): answered A, two repos; `changes_prd: true`, and the live PRD carries no grounding decision for it, so the PM revises it on meta before the spec.
+- Q2 (OPQ-03, repo shape): answered A, two repos; `changes_prd: true`, and the live PRD now carries the grounding decision PDC-25 for it (OPQ-03 closed), so no further PRD revision is needed.
 
 ## manifest
 
 ```json
 {
   "prd": "project-portfolio",
-  "prd_source": {"repo": "tarento-sdd-poc/tarento-sdd-poc-meta", "via": "clone", "sha": "b25cc4db43272d51ac8bcfb41980c1890db06f7f"},
+  "prd_source": {"repo": "tarento-sdd-poc/tarento-sdd-poc-meta", "via": "clone", "sha": "b634e5f203699553d17a4dac1e398bd7628b0cb3"},
   "read": [
     "docs/grounding/project-portfolio/prd.md",
     ".harness/profile.yaml",
@@ -108,6 +108,6 @@ No test command exists (no build manifest). `tests/acceptance/` exists but is em
   "programme_repos": ["tarento-sdd-poc-meta", "project-portfolio-api", "project-portfolio-web"],
   "harness": {"command": "none defined", "runs_acceptance": false, "item": "GRI-03"},
   "verdict": "in",
-  "handoff": {"stage": "ground-prd", "outcome": "findings", "next": "write-prd"}
+  "handoff": {"stage": "ground-prd", "outcome": "pass", "next": "write-spec"}
 }
 ```

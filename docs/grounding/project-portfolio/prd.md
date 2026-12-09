@@ -19,7 +19,7 @@ supersedes: null
 - **Shape:** catalogue-first (PDC-02): one searchable project record with two visibility tiers (PDC-03). Onboarding, induction and commercials are later initiatives on the same record.
 - **Data:** records in the app's server store; roles and project membership synced from the company directory only; usage logged as role, event type, filters, project opened and time — no user id and no search text (PDC-04, PDC-14).
 - **Decided in readiness:** record maintainers are delivery leadership (any record) and project members (their own project) — no one outside the cleared tier sees a client name (PDC-12); the coverage reference list carries no client name and no project name, only project key, status and as-of date (PDC-07, PDC-15); the PM accepts building on the untested main claim (PDC-13); the usage log keeps no search text, so no client name reaches the product owner or administrators through it (PDC-14); project keys are assumed to carry no client name, with an app-issued alias as the fallback (ASM-06, PDC-16).
-- **Promoted:** after five readiness rounds the PM promoted this shape (PDC-17), accepting one risk at the cap: the app repo is not yet in the service catalogue (OPQ-03, PDC-18). A rival that reads roles live from the directory with no stored copy was named by the red team; the PM skipped drafting it (PDC-19).
+- **Promoted:** after five readiness rounds the PM promoted this shape (PDC-17), accepting one risk at the cap: the app repo was not yet in the service catalogue (PDC-18); grounding has since settled it as two repos (PDC-25). A rival that reads roles live from the directory with no stored copy was named by the red team; the PM skipped drafting it (PDC-19).
 - **Adjacent changes:** none — no live PRD exists. **Supersedes:** none.
 - **Accepted assumptions:** the PM overrode all five prd-gate assumptions and builds on them unconfirmed, each with its fallback: client contracts allow internal naming (ASM-02, PDC-20), the directory holds roles and membership (ASM-03, PDC-21), a backfill owner exists (ASM-04, kill, no owner named, PDC-22), a reference list exists (ASM-05, PDC-23), project keys carry no client name (ASM-06, PDC-24); the main claim (ASM-01) is tested at release.
 
@@ -230,13 +230,14 @@ Not applicable: repeat for CAP-01, CAP-02 (reading the same thing twice changes 
 | PDC-15 | What the reference list carries to name a project | keep project name, checked against names in records / drop the project name / keep the name for delivery leadership only | Drop the project name: the list carries project key, status and as-of date only; delivery leadership keeps the key-to-name map outside the app | A name check against existing records cannot see projects that have no record yet, which are the ones coverage counts; coverage needs only a count | readiness, "What may the reference list carry to name a project?" |
 | PDC-16 | Whether a project key can carry a client name | assume keys are opaque, fallback alias / app-issued alias always / accept keys may carry a client name | Assume project keys are opaque (ASM-06), confirmed at the prd gate; if false, the usage log and the reference list use an app-issued alias | The usage log and the reference list store keys read by people outside the cleared tier; a quick check of existing keys settles it, and the alias is the named fallback | readiness, "Can a project key carry a client name?" |
 | PDC-17 | Which candidate is promoted | candidate 1 / neither — revise | Promote this shape | The PM chose to promote; readiness found every material row passing | promote |
-| PDC-18 | How the readiness loop ends at its round cap | accept / extend / upstream / stop | Accept: the app repo is not yet in the service catalogue (OPQ-03); it is added before grounding | Only a non-material row (seams match the catalogue) was left and revising this PRD cannot fix it | readiness, "Round 5 is the cap: how does this loop end?" |
+| PDC-18 | How the readiness loop ends at its round cap | accept / extend / upstream / stop | Accept: the app repo is not yet in the service catalogue; it is added before grounding (settled as two repos in PDC-25) | Only a non-material row (seams match the catalogue) was left and revising this PRD cannot fix it | readiness, "Round 5 is the cap: how does this loop end?" |
 | PDC-19 | Red-team verdict | rival: read roles and membership live from the directory, no stored copy / skip | A rival was named and not drafted; this shape stands (skip recorded) | The PM chose to skip the rival (readiness Q9), having accepted at the cap and promoted; the rival would remove the stored directory copy and its 24 h sync, and that copy stays unchallenged | readiness, "Draft the rival, or promote without one?" |
 | PDC-20 | Whether client contracts allow naming the client internally (ASM-02) | close as confirmed / override and build on it / stay open for Legal | Override: build on it unconfirmed; if false, the client name is visible only to delivery leadership and J1 weakens to anonymised references | Same route as the main claim (PDC-13), and the fallback limits the damage | readiness, "Do client contracts allow naming the client internally?" |
 | PDC-21 | Whether the directory holds the roles and membership (ASM-03) | close as confirmed / override and build on it / stay open for IT | Override: build on it unconfirmed; if false, a spike (`docs/spike/`) looks for another synced source and hand entry stays excluded | No wait on IT; the spike is the named response, though a wrong guess changes the sync design | readiness, "Does the company directory hold the roles and project membership the app needs?" |
 | PDC-22 | Whether a backfill owner exists (ASM-04, the kill assumption) | close as confirmed / override with no owner / stay open for delivery leadership | Override: build on it with no owner named; the default if false stays as written — 80% coverage is unreachable and the kill line is likely hit | The PM accepted the risk against the recommendation to ask delivery leadership first; the PRD's own default is "do not build" if no owner appears | readiness, "Is there a named owner for the 5-year backfill?" |
 | PDC-23 | Whether a client project list exists (ASM-05) | close as confirmed / override and build on it / stay open for PMO or finance | Override: build on it unconfirmed; if false, delivery leadership compiles and signs a list before launch and coverage shows "unknown" until then | The fallback is cheap and delays a number, not the build | readiness, "Does a list of client projects from the last 5 years exist?" |
 | PDC-24 | Whether project keys carry no client name (ASM-06) | close as confirmed after a sample check / override and build on it / alias from the start | Override: build on it unconfirmed; if a key carries a client name, the usage log and the reference list store an app-issued alias (PDC-16) | The PM accepted the risk against the recommendation to check a sample first; the alias is the named response | readiness, "Do project keys carry no client name?" |
+| PDC-25 | Which repos host the portfolio app (replaces the one-app-repo default of PDC-18) | two repos, api owns server-side behaviour and web owns visible states / keep one repo, web out of scope / two repos, web deferred | Two repos: project-portfolio-api owns the server-side behaviour; project-portfolio-web owns the visible states of REQ-03, REQ-04, REQ-10 and REQ-16; both catalogue entries move from planned to live before the spec gate | The catalogue already lists both repos with matching stacks; only a frontend can render the visible states; keeping hidden fields off the client stays a server-side rule (REQ-06). Scope and journeys are unchanged | grounding (tarento-sdd-poc/project-portfolio-api), "Which repo hosts the portfolio app?" |
 
 **Challenge** (carried from the outline):
 
@@ -255,7 +256,8 @@ Not applicable: repeat for CAP-01, CAP-02 (reading the same thing twice changes 
 | Actor | Repo / system | Owns |
 |---|---|---|
 | Product manager | tarento-sdd-poc/tarento-sdd-poc-meta | This PRD, success and kill thresholds |
-| Portfolio app team | App repo not yet in the service catalog (OPQ-03) | Records, tiers, search, sync, usage log, adoption report |
+| Portfolio app team | tarento-sdd-poc/project-portfolio-api (python-backend) | Server-side behaviour: records, tiers, search, directory sync, usage log, adoption report, reference list (REQ-01, REQ-02, REQ-05..REQ-09, REQ-11..REQ-15, REQ-17, and the server side of REQ-03, REQ-04, REQ-10, REQ-16) |
+| Portfolio app team | tarento-sdd-poc/project-portfolio-web (nextjs-frontend) | The visible states: searching (REQ-04), empty result (REQ-03), saving with kept values (REQ-10), record loading (REQ-16) |
 | IT / directory admin | Company directory (external) | Roles and membership (CTR-01) |
 | Delivery leadership | Reference list (CTR-02); backfill | Coverage denominator and record entry |
 
@@ -264,7 +266,6 @@ Not applicable: repeat for CAP-01, CAP-02 (reading the same thing twice changes 
 | OPQ | Question | Owner | Blocking | Required by | Default |
 |---|---|---|---|---|---|
 | OPQ-02 | How long are the usage log and the directory copy kept? | PM | no | spec | Usage log 400 days; directory data removed within 24 h of leaving the directory |
-| OPQ-03 | Which repo hosts the portfolio app? | Tech lead | no | spec | One new app repo, added to the service catalog before grounding |
 
 ## manifest
 
@@ -495,13 +496,6 @@ Not applicable: repeat for CAP-01, CAP-02 (reading the same thing twice changes 
         "blocking": false,
         "required_by": "spec",
         "default": "Usage log 400 days; directory data removed within 24 h of leaving the directory"
-      },
-      {
-        "id": "OPQ-03",
-        "owner": "Tech lead",
-        "blocking": false,
-        "required_by": "spec",
-        "default": "One new app repo, added to the service catalog before grounding"
       }
     ]
   },
@@ -884,6 +878,13 @@ Not applicable: repeat for CAP-01, CAP-02 (reading the same thing twice changes 
       "kind": "promote",
       "source_stage": "readiness",
       "q": "Q14"
+    },
+    {
+      "id": "PDC-25",
+      "kind": "scope",
+      "source_stage": "grounding",
+      "q": "Q2",
+      "repo": "tarento-sdd-poc/project-portfolio-api"
     }
   ],
   "challenge": {
